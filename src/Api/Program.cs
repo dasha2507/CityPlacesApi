@@ -1,14 +1,23 @@
+using Infrastructure.DependencyInjection;
+
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-
 builder.Services.AddControllers();
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
+
 builder.Services.AddOpenApi();
+
+string dbFilePath = Path.Combine(AppContext.BaseDirectory, "cityplaces.db");
+string connectionString = $"Data Source={dbFilePath}";
+
+builder.Services.AddInfrastructure(connectionString);
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    app.Logger.LogInformation("SQLite database path for DBeaver: {DbPath}", dbFilePath);
+});
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();

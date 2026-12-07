@@ -1,0 +1,15 @@
+POST https://localhost:7008/api/places
+Content-Type: application/json
+
+{
+  "name": "Острозький замок",
+  "description": "Історична пам'ятка та оглядовий майданчик",
+  "address": "вул. Академічна, 5, Острог",
+  "category": 4,
+  "latitude": 50.3292,
+  "longitude": 26.5194
+}
+
+###
+
+GET https://localhost:7008/api/places
