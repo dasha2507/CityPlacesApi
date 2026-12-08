@@ -1,97 +1,143 @@
-﻿using Domain.Enums;
-using Domain.Exceptions;
+﻿using Domain.StronglyTypedIds;
+using Domain.ValueObjects;
 
 namespace Domain.Entities;
 
-public class Place
+public sealed class Place
 {
-    public Guid Id { get; private set; }
+    private readonly List<PlaceCategory> _placeCategories = [];
+    private readonly List<PlaceImage> _images = [];
 
-    public string Name { get; private set; }
-
-    public string Description { get; private set; }
-
-    public string Address { get; private set; }
-
-    public PlaceCategory Category { get; private set; }
-
-    public double Latitude { get; private set; }
-
-    public double Longitude { get; private set; }
-
-    public DateTime CreatedAtUtc { get; private set; }
-
-    public Place(
-        Guid id,
-        string name,
-        string description,
-        string address,
-        PlaceCategory category,
-        double latitude,
-        double longitude,
-        DateTime createdAtUtc)
+    private Place()
     {
-        if (id == Guid.Empty)
-            throw new DomainValidationException("Ідентифікатор локації не може бути порожнім.");
+    }
 
+    private Place(
+        PlaceId id,
+        string title,
+        string description,
+        PlaceAttributes attributes,
+        DateTime createdAtUtc,
+        DateTime? updatedAtUtc)
+    {
         Id = id;
-        Name = ValidateAndNormalizeName(name);
-        Description = description?.Trim() ?? string.Empty;
-        Address = ValidateAndNormalizeAddress(address);
-        Category = category;
-        ValidateCoordinates(latitude, longitude);
-        Latitude = latitude;
-        Longitude = longitude;
+        Title = title;
+        Description = description;
+        Attributes = attributes;
         CreatedAtUtc = createdAtUtc;
+        UpdatedAtUtc = updatedAtUtc;
+    }
+
+    public PlaceId Id { get; private set; }
+    public string Title { get; private set; } = string.Empty;
+    public string Description { get; private set; } = string.Empty;
+    public DateTime CreatedAtUtc { get; private set; }
+    public DateTime? UpdatedAtUtc { get; private set; }
+    public PlaceAttributes Attributes { get; private set; } = PlaceAttributes.Empty();
+
+    public IReadOnlyCollection<PlaceCategory> PlaceCategories => _placeCategories.AsReadOnly();
+    public IReadOnlyCollection<PlaceImage> Images => _images.AsReadOnly();
+
+    public static Place New(
+        string title,
+        string description,
+        PlaceAttributes? attributes = null,
+        IEnumerable<CategoryId>? categoryIds = null,
+        DateTime? utcNow = null)
+    {
+        var normalizedTitle = ValidateAndNormalizeTitle(title);
+        var normalizedDescription = ValidateAndNormalizeDescription(description);
+        var now = EnsureUtc(utcNow ?? DateTime.UtcNow);
+
+        var place = new Place(
+            PlaceId.New(),
+            normalizedTitle,
+            normalizedDescription,
+            attributes ?? PlaceAttributes.Empty(),
+            now,
+            null);
+
+        if (categoryIds is not null)
+        {
+            foreach (var categoryId in categoryIds.Where(id => !id.IsEmpty).Distinct())
+            {
+                place._placeCategories.Add(PlaceCategory.New(place.Id, categoryId, now));
+            }
+        }
+
+        return place;
     }
 
     public void UpdateDetails(
-        string name,
+        string title,
         string description,
-        string address,
-        PlaceCategory category,
-        double latitude,
-        double longitude)
+        PlaceAttributes? attributes = null,
+        DateTime? utcNow = null)
     {
-        Name = ValidateAndNormalizeName(name);
-        Description = description?.Trim() ?? string.Empty;
-        Address = ValidateAndNormalizeAddress(address);
-        Category = category;
-        ValidateCoordinates(latitude, longitude);
-        Latitude = latitude;
-        Longitude = longitude;
+        var normalizedTitle = ValidateAndNormalizeTitle(title);
+        var normalizedDescription = ValidateAndNormalizeDescription(description);
+        var now = EnsureUtc(utcNow ?? DateTime.UtcNow);
+
+        Title = normalizedTitle;
+        Description = normalizedDescription;
+        Attributes = attributes ?? PlaceAttributes.Empty();
+        UpdatedAtUtc = now;
     }
 
-    private static string ValidateAndNormalizeName(string name)
+    public void SyncCategories(IEnumerable<CategoryId> targetCategoryIds, DateTime? utcNow = null)
     {
-        if (string.IsNullOrWhiteSpace(name))
-            throw new DomainValidationException("Назва локації обов'язкова.");
+        var now = EnsureUtc(utcNow ?? DateTime.UtcNow);
+        var targetSet = targetCategoryIds.Where(id => !id.IsEmpty).ToHashSet();
 
-        string trimmed = name.Trim();
-        if (trimmed.Length > 150)
-            throw new DomainValidationException("Назва локації не може перевищувати 150 символів.");
+        _placeCategories.RemoveAll(link => !targetSet.Contains(link.CategoryId));
+
+        var existingSet = _placeCategories.Select(link => link.CategoryId).ToHashSet();
+        foreach (var categoryId in targetSet)
+        {
+            if (!existingSet.Contains(categoryId))
+            {
+                _placeCategories.Add(PlaceCategory.New(Id, categoryId, now));
+            }
+        }
+
+        UpdatedAtUtc = now;
+    }
+
+    public PlaceImage AddImage(string originalName, DateTime? utcNow = null)
+    {
+        var now = EnsureUtc(utcNow ?? DateTime.UtcNow);
+        var image = PlaceImage.New(Id, originalName, now);
+        _images.Add(image);
+        UpdatedAtUtc = now;
+        return image;
+    }
+
+    private static string ValidateAndNormalizeTitle(string title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+            throw new ArgumentException("Title is required.", nameof(title));
+
+        var trimmed = title.Trim();
+        if (trimmed.Length is < 3 or > 255)
+            throw new ArgumentException("Title must be between 3 and 255 characters.", nameof(title));
 
         return trimmed;
     }
 
-    private static string ValidateAndNormalizeAddress(string address)
+    private static string ValidateAndNormalizeDescription(string description)
     {
-        if (string.IsNullOrWhiteSpace(address))
-            throw new DomainValidationException("Адреса локації обов'язкова.");
+        if (string.IsNullOrWhiteSpace(description))
+            throw new ArgumentException("Description is required.", nameof(description));
 
-        string trimmed = address.Trim();
-        if (trimmed.Length > 250)
-            throw new DomainValidationException("Адреса локації не може перевищувати 250 символів.");
+        var trimmed = description.Trim();
+        if (trimmed.Length is < 3 or > 500)
+            throw new ArgumentException("Description must be between 3 and 500 characters.", nameof(description));
 
         return trimmed;
     }
 
-    private static void ValidateCoordinates(double latitude, double longitude)
-    {
-        if (latitude is < -90 or > 90)
-            throw new DomainValidationException("Широта має бути в межах від -90 до 90.");
-
-        if (longitude is < -180 or > 180)
-            throw new DomainValidationException("Довгота має бути в межах від -180 до 180.");
-    }
+    private static DateTime EnsureUtc(DateTime dateTime) =>
+        dateTime.Kind == DateTimeKind.Utc
+            ? dateTime
+            : DateTime.SpecifyKind(dateTime, DateTimeKind.Utc);
 }
