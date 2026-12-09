@@ -1,15 +1,30 @@
-POST https://localhost:7008/api/places
+@baseUrl = https://localhost:7008
+
+### Create Category
+POST {{baseUrl}}/api/categories
 Content-Type: application/json
 
 {
-  "name": "Острозький замок",
-  "description": "Історична пам'ятка та оглядовий майданчик",
-  "address": "вул. Академічна, 5, Острог",
-  "category": 4,
-  "latitude": 50.3292,
-  "longitude": 26.5194
+  "name": "Історичні пам'ятки"
 }
 
-###
+### Get All Places
+GET {{baseUrl}}/api/places
 
-GET https://localhost:7008/api/places
+### Create Place
+POST {{baseUrl}}/api/places
+Content-Type: application/json
+
+{
+  "title": "Острозький замок",
+  "description": "Історична пам'ятка та оглядовий майданчик у місті Острог",
+  "categoryIds": [
+    "00000000-0000-0000-0000-000000000001"
+  ],
+  "attributes": {
+    "district": "Центр",
+    "openingHours": "09:00 - 18:00",
+    "websiteUrl": "https://example.org",
+    "address": "вул. Академічна, 5, Острог"
+  }
+}

@@ -1,0 +1,52 @@
+@baseUrl = http://localhost:5033
+
+### 1. Створити категорію
+# @name createCategory
+POST {{baseUrl}}/api/Categories
+Content-Type: application/json
+
+{
+  "name": "Кінотеатер"
+}
+
+### 2. Отримати список локацій
+GET {{baseUrl}}/api/Places
+
+### 3. Створити локацію
+POST http://localhost:5033/api/Places
+Content-Type: application/json
+
+{
+  "title": "Кінотеатр Прем'єра",
+  "description": "Сучасний кінозал у центрі міста",
+  "categoryIds": [
+    "ba4e005f-d034-4b01-8ef0-092de1cea4dc"
+  ],
+  "attributes": {
+    "district": "Центр",
+    "openingHours": "10:00 - 23:00",
+    "websiteUrl": "https://example.org",
+    "address": "вул. Соборна, 12"
+  }
+}
+
+### 4. Перевірити 404 для неіснуючого ID
+GET {{baseUrl}}/api/Places/00000000-0000-0000-0000-000000000000
+
+### 5. Перевірити 400 при невалідних даних
+POST {{baseUrl}}/api/Places
+Content-Type: application/json
+
+{
+  "title": "A",
+  "description": "Короткий опис для тесту валідації",
+  "categoryIds": [
+    "00000000-0000-0000-0000-000000000000"
+  ],
+  "attributes": {
+    "district": "Центр",
+    "openingHours": "09:00 - 18:00",
+    "websiteUrl": null,
+    "address": "вул. Тестова, 2"
+  }
+}
