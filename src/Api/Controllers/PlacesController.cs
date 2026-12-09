@@ -1,63 +1,62 @@
-﻿using Application.DTOs;
-using Application.Services;
-using Domain.Enums;
-using Domain.Exceptions;
+﻿using Api.Contracts;
+using Application.Places.Commands;
+using Application.Places.Queries;
+using Domain.Errors;
+using MediatR;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-public sealed class PlacesController : ControllerBase
+public sealed class PlacesController(ISender sender) : ControllerBase
 {
-    private readonly IPlaceService _placeService;
-
-    public PlacesController(IPlaceService placeService)
-    {
-        _placeService = placeService ?? throw new ArgumentNullException(nameof(placeService));
-    }
-
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<PlaceDto>>> GetAll(
-        [FromQuery] PlaceCategory? category,
-        CancellationToken cancellationToken)
+    public async Task<IActionResult> GetAll(CancellationToken cancellationToken)
     {
-        if (category.HasValue)
-        {
-            var filtered = await _placeService.GetByCategoryAsync(category.Value, cancellationToken);
-            return Ok(filtered);
-        }
-
-        var places = await _placeService.GetAllAsync(cancellationToken);
+        var places = await sender.Send(new GetAllPlacesQuery(), cancellationToken);
         return Ok(places);
     }
 
     [HttpGet("{id:guid}")]
-    public async Task<ActionResult<PlaceDto>> GetById(
-        Guid id,
-        CancellationToken cancellationToken)
+    public async Task<IActionResult> GetById(Guid id, CancellationToken cancellationToken)
     {
-        var place = await _placeService.GetByIdAsync(id, cancellationToken);
-        if (place is null)
-            return NotFound($"Локацію з Id '{id}' не знайдено.");
+        var option = await sender.Send(new GetPlaceByIdQuery(id), cancellationToken);
 
-        return Ok(place);
+        return option.Match<IActionResult>(
+            Some: place => Ok(place),
+            None: () => NotFound(new ProblemDetails
+            {
+                Status = StatusCodes.Status404NotFound,
+                Title = "Place not found.",
+                Detail = $"Place with id '{id}' was not found."
+            }));
     }
 
     [HttpPost]
-    public async Task<ActionResult<PlaceDto>> Create(
+    public async Task<IActionResult> Create(
         [FromBody] CreatePlaceRequest request,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            var created = await _placeService.CreateAsync(request, cancellationToken);
-            return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
-        }
-        catch (DomainValidationException ex)
-        {
-            return BadRequest(new { error = ex.Message });
-        }
+        var attrs = request.Attributes is null
+            ? null
+            : new PlaceAttributesInput(
+                request.Attributes.District,
+                request.Attributes.OpeningHours,
+                request.Attributes.WebsiteUrl,
+                request.Attributes.Address);
+
+        var command = new CreatePlaceCommand(
+            request.Title,
+            request.Description,
+            request.CategoryIds,
+            attrs);
+
+        var result = await sender.Send(command, cancellationToken);
+
+        return result.Match<IActionResult>(
+            Right: created => CreatedAtAction(nameof(GetById), new { id = created.Id }, created),
+            Left: error => MapPlaceError(error));
     }
 
     [HttpPut("{id:guid}")]
@@ -66,29 +65,90 @@ public sealed class PlacesController : ControllerBase
         [FromBody] UpdatePlaceRequest request,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            var updated = await _placeService.UpdateAsync(id, request, cancellationToken);
-            if (!updated)
-                return NotFound($"Локацію з Id '{id}' не знайдено.");
+        var attrs = request.Attributes is null
+            ? null
+            : new PlaceAttributesInput(
+                request.Attributes.District,
+                request.Attributes.OpeningHours,
+                request.Attributes.WebsiteUrl,
+                request.Attributes.Address);
 
-            return NoContent();
-        }
-        catch (DomainValidationException ex)
-        {
-            return BadRequest(new { error = ex.Message });
-        }
+        var command = new UpdatePlaceCommand(
+            id,
+            request.Title,
+            request.Description,
+            request.CategoryIds,
+            attrs);
+
+        var result = await sender.Send(command, cancellationToken);
+
+        return result.Match<IActionResult>(
+            Right: updated => Ok(updated),
+            Left: error => MapPlaceError(error));
     }
 
     [HttpDelete("{id:guid}")]
-    public async Task<IActionResult> Delete(
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(new DeletePlaceCommand(id), cancellationToken);
+
+        return result.Match<IActionResult>(
+            Right: _ => NoContent(),
+            Left: error => MapPlaceError(error));
+    }
+
+    [HttpPost("{id:guid}/images")]
+    [Consumes("multipart/form-data")]
+    public async Task<IActionResult> UploadImage(
         Guid id,
+        [FromForm] UploadPlaceImageRequest request,
         CancellationToken cancellationToken)
     {
-        var deleted = await _placeService.DeleteAsync(id, cancellationToken);
-        if (!deleted)
-            return NotFound($"Локацію з Id '{id}' не знайдено.");
+        if (request?.File is null)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "File is required.",
+                Detail = "Multipart form field 'file' is missing."
+            });
+        }
 
-        return NoContent();
+        await using var stream = request.File.OpenReadStream();
+        var command = new UploadPlaceImageCommand(id, request.File.FileName, stream);
+        var result = await sender.Send(command, cancellationToken);
+
+        return result.Match<IActionResult>(
+            Right: uploaded => StatusCode(StatusCodes.Status201Created, uploaded),
+            Left: error => MapPlaceError(error));
     }
+
+    private IActionResult MapPlaceError(PlaceError error) =>
+        error switch
+        {
+            PlaceError.AlreadyExists => Conflict(new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "Place already exists.",
+                Detail = error.Message
+            }),
+            PlaceError.NotFound => NotFound(new ProblemDetails
+            {
+                Status = StatusCodes.Status404NotFound,
+                Title = "Place not found.",
+                Detail = error.Message
+            }),
+            PlaceError.CategoriesNotFound => BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Referenced categories not found.",
+                Detail = error.Message
+            }),
+            _ => StatusCode(StatusCodes.Status500InternalServerError, new ProblemDetails
+            {
+                Status = StatusCodes.Status500InternalServerError,
+                Title = "Unhandled place error.",
+                Detail = error.Message
+            })
+        };
 }
