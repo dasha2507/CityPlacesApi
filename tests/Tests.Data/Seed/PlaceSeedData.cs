@@ -1,38 +1,53 @@
 ﻿using Domain.Entities;
-using Domain.Enums;
+using Domain.StronglyTypedIds;
 using Tests.Common.Factories;
 
 namespace Tests.Data.Seed;
 
 public static class PlaceSeedData
 {
-    public static IReadOnlyList<Place> GetSamplePlaces() =>
+    public static IReadOnlyList<Category> GetSampleCategories() =>
     [
-        PlaceTestFactory.CreatePlace(
-            id: Guid.Parse("11111111-1111-1111-1111-111111111111"),
-            name: "Міський парк",
-            description: "Парк відпочинку з алеями",
-            address: "вул. Паркова, 1",
-            category: PlaceCategory.Park,
-            latitude: 50.3250,
-            longitude: 26.5150),
-
-        PlaceTestFactory.CreatePlace(
-            id: Guid.Parse("22222222-2222-2222-2222-222222222222"),
-            name: "Кав'ярня біля площі",
-            description: "Кава та десерти",
-            address: "пл. Свободи, 3",
-            category: PlaceCategory.Cafe,
-            latitude: 50.3270,
-            longitude: 26.5170),
-
-        PlaceTestFactory.CreatePlace(
-            id: Guid.Parse("33333333-3333-3333-3333-333333333333"),
-            name: "Краєзнавчий музей",
-            description: "Експозиції історії краю",
-            address: "вул. Музейна, 7",
-            category: PlaceCategory.Museum,
-            latitude: 50.3295,
-            longitude: 26.5185)
+        PlaceTestFactory.CreateCategory("Парки та сквери"),
+        PlaceTestFactory.CreateCategory("Кав'ярні та заклади"),
+        PlaceTestFactory.CreateCategory("Музеї та культури")
     ];
+
+    public static IReadOnlyList<Place> GetSamplePlaces(IEnumerable<CategoryId>? categoryIds = null)
+    {
+        var ids = categoryIds?.ToArray() ?? [];
+
+        return
+        [
+            PlaceTestFactory.CreatePlace(
+                title: "Міський парк",
+                description: "Парк відпочинку з алеями",
+                attributes: PlaceTestFactory.CreateAttributes(
+                    district: "Центр",
+                    openingHours: "06:00 - 23:00",
+                    websiteUrl: null,
+                    address: "вул. Паркова, 1"),
+                categoryIds: ids.Length > 0 ? [ids[0]] : null),
+
+            PlaceTestFactory.CreatePlace(
+                title: "Кав'ярня біля площі",
+                description: "Кава та десерти",
+                attributes: PlaceTestFactory.CreateAttributes(
+                    district: "Центр",
+                    openingHours: "08:00 - 22:00",
+                    websiteUrl: "https://example.cafe",
+                    address: "пл. Свободи, 3"),
+                categoryIds: ids.Length > 1 ? [ids[1]] : null),
+
+            PlaceTestFactory.CreatePlace(
+                title: "Краєзнавчий музей",
+                description: "Експозиції історії краю",
+                attributes: PlaceTestFactory.CreateAttributes(
+                    district: "Історичний центр",
+                    openingHours: "10:00 - 18:00",
+                    websiteUrl: "https://example.museum",
+                    address: "вул. Музейна, 7"),
+                categoryIds: ids.Length > 2 ? [ids[2]] : null)
+        ];
+    }
 }

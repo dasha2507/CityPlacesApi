@@ -1,89 +1,114 @@
 ﻿using System.Net;
 using System.Net.Http.Json;
-using Application.DTOs;
-using Domain.Enums;
+using Application.Abstractions;
+using Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Tests.Common.Factories;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Testcontainers.PostgreSql;
 using Xunit;
 
 namespace Api.Tests.Integration.Tests;
 
 public sealed class PlacesApiTests : IAsyncLifetime
 {
-    private readonly string _testDbPath;
-    private readonly WebApplicationFactory<Program> _factory;
-    private readonly HttpClient _client;
+    private readonly PostgreSqlContainer _postgresContainer = new PostgreSqlBuilder("postgres:17")
+        .WithDatabase("cityplaces_test")
+        .WithUsername("postgres")
+        .WithPassword("postgres")
+        .Build();
 
-    public PlacesApiTests()
+    private WebApplicationFactory<Program> _factory = default!;
+    private HttpClient _client = default!;
+
+    public async Task InitializeAsync()
     {
-        _testDbPath = Path.Combine(Path.GetTempPath(), $"cityplaces_test_{Guid.NewGuid():N}.db");
+        await _postgresContainer.StartAsync();
+
+        var connectionString = _postgresContainer.GetConnectionString();
 
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");
-            builder.ConfigureServices(services =>
+
+            builder.ConfigureAppConfiguration((_, configBuilder) =>
             {
-                var existingOptions = services.SingleOrDefault(
-                    d => d.ServiceType == typeof(Infrastructure.Persistence.SqliteOptions));
-
-                if (existingOptions is not null)
+                var overrides = new Dictionary<string, string?>
                 {
-                    services.Remove(existingOptions);
-                }
+                    ["ConnectionStrings:DefaultConnection"] = connectionString
+                };
+                configBuilder.AddInMemoryCollection(overrides);
+            });
 
-                services.AddSingleton(new Infrastructure.Persistence.SqliteOptions
-                {
-                    ConnectionString = $"Data Source={_testDbPath}"
-                });
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<DbContextOptions<CityPlacesDbContext>>();
+                services.RemoveAll<CityPlacesDbContext>();
+
+                services.AddDbContext<CityPlacesDbContext>(options =>
+                    options
+                        .UseNpgsql(connectionString)
+                        .UseSnakeCaseNamingConvention());
             });
         });
 
+        using var scope = _factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<CityPlacesDbContext>();
+        await dbContext.Database.MigrateAsync();
+
         _client = _factory.CreateClient();
     }
-
-    public Task InitializeAsync() => Task.CompletedTask;
 
     public async Task DisposeAsync()
     {
         _client.Dispose();
         await _factory.DisposeAsync();
-
-        if (File.Exists(_testDbPath))
-        {
-            try
-            {
-                File.Delete(_testDbPath);
-            }
-            catch
-            {
-                // Ігноруємо, якщо файл ще утримується системою
-            }
-        }
+        await _postgresContainer.DisposeAsync();
     }
 
     [Fact]
-    public async Task PostAndGetPlace_ReturnsCreatedAndPersistsInDatabase()
+    public async Task PostAndGetPlace_ReturnsCreatedAndPersistsInPostgreSql()
     {
-        var request = PlaceTestFactory.CreateValidRequest(
-            name: "Тестовий музей",
-            category: PlaceCategory.Museum);
+        var categoryResponse = await _client.PostAsJsonAsync(
+            "/api/categories",
+            new { name = "Музеї та історія" });
 
-        var postResponse = await _client.PostAsJsonAsync("/api/places", request);
+        Assert.Equal(HttpStatusCode.Created, categoryResponse.StatusCode);
+        var createdCategory = await categoryResponse.Content.ReadFromJsonAsync<CategoryReadModel>();
+        Assert.NotNull(createdCategory);
+
+        var createPayload = new
+        {
+            title = "Тестовий музей",
+            description = "Сучасна експозиція в історичному центрі",
+            categoryIds = new[] { createdCategory.Id },
+            attributes = new
+            {
+                district = "Центр",
+                openingHours = "10:00 - 18:00",
+                websiteUrl = "https://example.org",
+                address = "вул. Музейна, 1"
+            }
+        };
+
+        var postResponse = await _client.PostAsJsonAsync("/api/places", createPayload);
 
         Assert.Equal(HttpStatusCode.Created, postResponse.StatusCode);
-        var created = await postResponse.Content.ReadFromJsonAsync<PlaceDto>();
-        Assert.NotNull(created);
-        Assert.Equal("Тестовий музей", created.Name);
-        Assert.Equal(PlaceCategory.Museum, created.Category);
+        var createdPlace = await postResponse.Content.ReadFromJsonAsync<PlaceDetailReadModel>();
+        Assert.NotNull(createdPlace);
+        Assert.Equal("Тестовий музей", createdPlace.Title);
+        Assert.Single(createdPlace.Categories);
 
         var getResponse = await _client.GetAsync("/api/places");
 
         Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
-        var places = await getResponse.Content.ReadFromJsonAsync<List<PlaceDto>>();
+        var places = await getResponse.Content.ReadFromJsonAsync<List<PlaceListItemReadModel>>();
         Assert.NotNull(places);
-        Assert.Contains(places, p => p.Id == created.Id);
+        Assert.Contains(places, p => p.Id == createdPlace.Id);
     }
 
     [Fact]
@@ -95,11 +120,23 @@ public sealed class PlacesApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task PostPlace_WithInvalidCoordinates_ReturnsBadRequest()
+    public async Task PostPlace_WithInvalidTitle_ReturnsBadRequest()
     {
-        var invalidRequest = PlaceTestFactory.CreateValidRequest(latitude: 150);
+        var invalidPayload = new
+        {
+            title = "A",
+            description = "Короткий валідний опис локації",
+            categoryIds = new[] { Guid.NewGuid() },
+            attributes = new
+            {
+                district = "Центр",
+                openingHours = "09:00 - 17:00",
+                websiteUrl = (string?)null,
+                address = "вул. Тестова, 2"
+            }
+        };
 
-        var response = await _client.PostAsJsonAsync("/api/places", invalidRequest);
+        var response = await _client.PostAsJsonAsync("/api/places", invalidPayload);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
