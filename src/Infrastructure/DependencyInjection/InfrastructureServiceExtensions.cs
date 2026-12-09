@@ -1,21 +1,37 @@
-﻿using Application.Interfaces;
-using Application.Services;
+﻿using Application.Abstractions;
 using Infrastructure.Persistence;
+using Infrastructure.Repositories;
+using Infrastructure.Services;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Infrastructure.DependencyInjection;
 
 public static class InfrastructureServiceExtensions
 {
-    public static IServiceCollection AddInfrastructure(
+    public static IServiceCollection AddInfrastructureServices(
         this IServiceCollection services,
-        string connectionString)
+        IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
 
-        services.AddSingleton(new SqliteOptions { ConnectionString = connectionString });
-        services.AddScoped<IPlaceRepository, SqlitePlaceRepository>();
-        services.AddScoped<IPlaceService, PlaceService>();
+        var connectionString = configuration.GetConnectionString("DefaultConnection")
+            ?? throw new InvalidOperationException("Connection string 'DefaultConnection' is missing.");
+
+        services.AddDbContext<CityPlacesDbContext>(options =>
+            options
+                .UseNpgsql(connectionString)
+                .UseSnakeCaseNamingConvention());
+
+        services.AddScoped<ICategoryRepository, CategoryRepository>();
+        services.AddScoped<ICategoryQueries, CategoryQueries>();
+        services.AddScoped<IPlaceRepository, PlaceRepository>();
+        services.AddScoped<IPlaceQueries, PlaceQueries>();
+
+        services.AddScoped<IEmailSendingService, LoggingEmailSendingService>();
+        services.AddSingleton<IFileStorage>(_ => new LocalFileStorage());
 
         return services;
     }
