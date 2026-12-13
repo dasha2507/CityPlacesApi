@@ -1,4 +1,4 @@
-using Application.Abstractions;
+﻿using Application.Abstractions;
 using Domain.Entities;
 using Domain.Errors;
 using Domain.StronglyTypedIds;
@@ -115,9 +115,14 @@ public sealed class PlaceRepository(CityPlacesDbContext dbContext) : IPlaceRepos
         {
             var result = await action(cancellationToken);
 
-            result.Match(
-                Right: _ => transaction.CommitAsync(cancellationToken),
-                Left: _ => transaction.RollbackAsync(cancellationToken));
+            if (result.IsRight)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+            else
+            {
+                await transaction.RollbackAsync(cancellationToken);
+            }
 
             return result;
         }
@@ -136,10 +141,18 @@ public sealed class PlaceRepository(CityPlacesDbContext dbContext) : IPlaceRepos
 public sealed class PlaceQueries(CityPlacesDbContext dbContext) : IPlaceQueries
 {
     public async Task<IReadOnlyList<PlaceListItemReadModel>> GetAllAsync(
+        Guid? categoryId = null,
         CancellationToken cancellationToken = default)
     {
-        var places = await dbContext.Places
-            .AsNoTracking()
+        IQueryable<Place> query = dbContext.Places.AsNoTracking();
+
+        if (categoryId is { } filterId && filterId != Guid.Empty)
+        {
+            var category = new CategoryId(filterId);
+            query = query.Where(place => place.PlaceCategories.Any(link => link.CategoryId == category));
+        }
+
+        var places = await query
             .Include(x => x.PlaceCategories)
                 .ThenInclude(pc => pc.Category)
             .OrderByDescending(x => x.CreatedAtUtc)

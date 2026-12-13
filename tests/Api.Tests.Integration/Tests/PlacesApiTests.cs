@@ -62,6 +62,46 @@ public sealed class PlacesApiTests(CityPlacesWebApplicationFactory factory)
     }
 
     [Fact]
+    public async Task ListCategories_ReturnsCreatedCategoryTypes()
+    {
+        var museum = await CreateCategoryAsync();
+        var cafe = await CreateCategoryAsync();
+
+        var response = await Client.GetAsync("/api/categories");
+        var categories = await response.Content.ReadFromJsonAsync<List<CategoryReadModel>>();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(categories);
+        Assert.Contains(categories, x => x.Id == museum.Id && x.Name == museum.Name);
+        Assert.Contains(categories, x => x.Id == cafe.Id && x.Name == cafe.Name);
+    }
+
+    [Fact]
+    public async Task ListPlaces_FilteredByCategory_ReturnsOnlyLinkedPlaces()
+    {
+        var museum = await CreateCategoryAsync();
+        var cafe = await CreateCategoryAsync();
+        var museumPlace = await CreatePlaceAsync(museum);
+        var cafePlace = await CreatePlaceAsync(cafe);
+
+        var response = await Client.GetAsync($"/api/places?categoryId={museum.Id}");
+        var places = await response.Content.ReadFromJsonAsync<List<PlaceListItemReadModel>>();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(places);
+        Assert.Contains(places, x => x.Id == museumPlace.Id);
+        Assert.DoesNotContain(places, x => x.Id == cafePlace.Id);
+    }
+
+    [Fact]
+    public async Task ListPlaces_WithEmptyCategoryId_ReturnsBadRequest()
+    {
+        var response = await Client.GetAsync($"/api/places?categoryId={Guid.Empty}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
     public async Task GetPlaceById_WithEmptyGuid_ReturnsBadRequest()
     {
         var response = await Client.GetAsync($"/api/places/{Guid.Empty}");

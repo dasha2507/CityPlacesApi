@@ -1,18 +1,25 @@
 @baseUrl = http://localhost:5033
 
-### 1. Створити категорію
+### 1. Створити категорію (тип закладу)
 # @name createCategory
 POST {{baseUrl}}/api/Categories
 Content-Type: application/json
 
 {
-  "name": "Кінотеатер"
+  "name": "Кінотеатр"
 }
 
-### 2. Отримати список локацій
+### 2. Отримати всі типи закладів
+GET {{baseUrl}}/api/Categories
+
+### 3. Отримати список локацій
 GET {{baseUrl}}/api/Places
 
-### 3. Створити локацію
+### 4. Отримати локації певного типу
+# Замініть <category-id> на id, отриманий у запиті 1.
+GET {{baseUrl}}/api/Places?categoryId=<category-id>
+
+### 5. Створити локацію
 POST http://localhost:5033/api/Places
 Content-Type: application/json
 
@@ -30,10 +37,10 @@ Content-Type: application/json
   }
 }
 
-### 4. Перевірити 404 для неіснуючого ID
+### 6. Перевірити 404 для неіснуючого ID
 GET {{baseUrl}}/api/Places/00000000-0000-0000-0000-000000000000
 
-### 5. Перевірити 400 при невалідних даних
+### 7. Перевірити 400 при невалідних даних
 POST {{baseUrl}}/api/Places
 Content-Type: application/json
 

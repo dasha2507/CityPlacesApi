@@ -23,3 +23,15 @@ public sealed class GetCategoryByIdQueryHandler(ICategoryQueries categoryQueries
         return categoryQueries.GetByIdAsync(new CategoryId(request.Id), cancellationToken);
     }
 }
+
+public sealed record GetAllCategoriesQuery()
+    : IRequest<IReadOnlyList<CategoryReadModel>>;
+
+public sealed class GetAllCategoriesQueryHandler(ICategoryQueries categoryQueries)
+    : IRequestHandler<GetAllCategoriesQuery, IReadOnlyList<CategoryReadModel>>
+{
+    public Task<IReadOnlyList<CategoryReadModel>> Handle(
+        GetAllCategoriesQuery request,
+        CancellationToken cancellationToken) =>
+        categoryQueries.GetAllAsync(cancellationToken);
+}

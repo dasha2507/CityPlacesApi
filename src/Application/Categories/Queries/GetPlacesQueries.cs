@@ -5,7 +5,7 @@ using MediatR;
 
 namespace Application.Places.Queries;
 
-public sealed record GetAllPlacesQuery()
+public sealed record GetAllPlacesQuery(Guid? CategoryId = null)
     : IRequest<IReadOnlyList<PlaceListItemReadModel>>;
 
 public sealed class GetAllPlacesQueryHandler(IPlaceQueries placeQueries)
@@ -14,7 +14,7 @@ public sealed class GetAllPlacesQueryHandler(IPlaceQueries placeQueries)
     public Task<IReadOnlyList<PlaceListItemReadModel>> Handle(
         GetAllPlacesQuery request,
         CancellationToken cancellationToken) =>
-        placeQueries.GetAllAsync(cancellationToken);
+        placeQueries.GetAllAsync(request.CategoryId, cancellationToken);
 }
 
 public sealed record GetPlaceByIdQuery(Guid Id)

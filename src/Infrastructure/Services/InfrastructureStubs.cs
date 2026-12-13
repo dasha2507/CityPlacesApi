@@ -25,7 +25,9 @@ public sealed class LocalFileStorage : IFileStorage
     {
         _rootPath = string.IsNullOrWhiteSpace(rootPath)
             ? Path.Combine(AppContext.BaseDirectory, "uploads")
-            : rootPath;
+            : Path.IsPathRooted(rootPath)
+                ? rootPath
+                : Path.Combine(AppContext.BaseDirectory, rootPath);
     }
 
     public async Task<string> SavePlaceImageAsync(

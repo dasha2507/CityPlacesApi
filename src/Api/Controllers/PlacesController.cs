@@ -12,9 +12,16 @@ namespace Api.Controllers;
 public sealed class PlacesController(ISender sender) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> GetAll(CancellationToken cancellationToken)
+    public async Task<IActionResult> GetAll(
+        [FromQuery] Guid? categoryId,
+        CancellationToken cancellationToken)
     {
-        var places = await sender.Send(new GetAllPlacesQuery(), cancellationToken);
+        if (categoryId == Guid.Empty)
+        {
+            return ErrorMapping.EmptyIdProblem(nameof(categoryId));
+        }
+
+        var places = await sender.Send(new GetAllPlacesQuery(categoryId), cancellationToken);
         return Ok(places);
     }
 

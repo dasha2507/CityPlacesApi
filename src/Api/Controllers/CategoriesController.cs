@@ -11,6 +11,13 @@ namespace Api.Controllers;
 [Route("api/[controller]")]
 public sealed class CategoriesController(ISender sender) : ControllerBase
 {
+    [HttpGet]
+    public async Task<IActionResult> GetAll(CancellationToken cancellationToken)
+    {
+        var categories = await sender.Send(new GetAllCategoriesQuery(), cancellationToken);
+        return Ok(categories);
+    }
+
     [HttpPost]
     public async Task<IActionResult> Create(
         [FromBody] CreateCategoryRequest request,

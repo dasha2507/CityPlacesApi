@@ -36,7 +36,9 @@ public interface IPlaceRepository
 
 public interface IPlaceQueries
 {
-    Task<IReadOnlyList<PlaceListItemReadModel>> GetAllAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<PlaceListItemReadModel>> GetAllAsync(
+        Guid? categoryId = null,
+        CancellationToken cancellationToken = default);
     Task<Option<PlaceDetailReadModel>> GetByIdAsync(PlaceId id, CancellationToken cancellationToken = default);
 }
 
